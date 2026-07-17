@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <script>
+      (function() {
+        function sendLog(type, message) {
+          fetch('http://localhost:3001/log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type, message })
+          }).catch(() => {});
+        }
+        const log = console.log;
+        console.log = function(...args) {
+          log.apply(console, args);
+          sendLog('log', args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+        };
+        const error = console.error;
+        console.error = function(...args) {
+          error.apply(console, args);
+          sendLog('error', args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+        };
+        const warn = console.warn;
+        console.warn = function(...args) {
+          warn.apply(console, args);
+          sendLog('warn', args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+        };
+        window.onerror = function(message, source, lineno, colno, error) {
+          sendLog('window_error', message + ' at ' + source + ':' + lineno + ':' + colno);
+        };
+        window.onunhandledrejection = function(event) {
+          sendLog('unhandled_rejection', String(event.reason));
+        };
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="COSMOS — Explore the Infinite. An immersive journey through space built with Three.js and GSAP." />
+    <meta name="keywords"    content="cosmos, space, three.js, webgl, interactive, 3d, earth" />
+    <meta name="author"      content="COSMOS" />
+
+    <!-- Open Graph -->
+    <meta property="og:title"       content="COSMOS — Explore the Infinite" />
+    <meta property="og:description" content="An immersive journey through the infinite cosmos." />
+    <meta property="og:type"        content="website" />
+
+    <!-- SVG favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='%23a78bfa'/></svg>" />
+
+    <!-- Google Fonts: Outfit + Space Grotesk + Poppins -->
+    <link rel="preconnect"  href="https://fonts.googleapis.com" />
+    <link rel="preconnect"  href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;200;300;400;500;600;700&family=Poppins:ital,wght@0,300;0,400;0,500;1,300&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='white' /></svg>" />
+
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="/src/styles/style.css" />
+
+    <title>COSMOS — Explore the Infinite</title>
+  </head>
+
+  <body class="body-locked">
+
+    <!-- ============================================================
+         LOADING SCREEN
+         Dismisses via GSAP fade-out once scene is ready.
+    ============================================================ -->
+    <div id="loading-screen" aria-label="Loading COSMOS">
+      <div class="loader-inner">
+
+        <div class="loader-ring" aria-hidden="true">
+          <div class="loader-ring__orbit"></div>
+          <div class="loader-ring__orbit loader-ring__orbit--2"></div>
+          <div class="loader-ring__core"></div>
+        </div>
+
+        <h1 class="loader-title" aria-label="COSMOS">
+          <span class="loader-title__letter" style="--i:0">C</span>
+          <span class="loader-title__letter" style="--i:1">O</span>
+          <span class="loader-title__letter" style="--i:2">S</span>
+          <span class="loader-title__letter" style="--i:3">M</span>
+          <span class="loader-title__letter" style="--i:4">O</span>
+          <span class="loader-title__letter" style="--i:5">S</span>
+        </h1>
+
+        <p class="loader-tagline">Explore the Infinite</p>
+
+        <div class="loader-progress" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+          <div class="loader-progress__track">
+            <div class="loader-progress__fill" id="progress-fill"></div>
+          </div>
+          <span class="loader-progress__label" id="progress-label">Loading...</span>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ============================================================
+         THREE.JS CANVAS CONTAINER
+    ============================================================ -->
+    <div id="canvas-container" aria-hidden="true">
+      <!-- Earth glow overlay — radial gradient behind the 3D Earth -->
+      <div id="earth-glow-overlay" aria-hidden="true"></div>
+    </div>
+
+    <!-- ============================================================
+         OVERLAY — All HTML UI lives here, layered above the canvas.
+         pointer-events: none on parent; children opt-in as needed.
+    ============================================================ -->
+    <div id="overlay" role="main">
+
+      <!-- ── NAVBAR ──────────────────────────────────────────── -->
+      <nav id="navbar" aria-label="Main navigation">
+        <div class="nav-inner">
+
+          <!-- Logo -->
+          <a href="/" class="nav-logo" aria-label="COSMOS Home">
+            <span class="nav-logo__text">COSMOS</span>
+            <span class="nav-logo__dot" aria-hidden="true"></span>
+          </a>
+
+          <!-- Desktop links — Phase 1 journey sections -->
+          <ul class="nav-links" role="list" id="nav-links-list">
+            <li><span class="nav-link nav-link--active" data-nav="earth-orbit" aria-current="page">Orbit</span></li>
+            <li><span class="nav-link nav-link--disabled" data-nav="warp-corridor">Warp</span></li>
+            <li><span class="nav-link nav-link--disabled" data-nav="nebula">Nebula</span></li>
+            <li><span class="nav-link nav-link--disabled" data-nav="asteroid-belt">Belt</span></li>
+            <li><span class="nav-link nav-link--disabled" data-nav="deep-space">Deep Space</span></li>
+            <li><span class="nav-link nav-link--disabled" data-nav="black-hole">Singularity</span></li>
+            <div class="nav-indicator-bar" id="nav-indicator-bar" aria-hidden="true"></div>
+          </ul>
+
+          <!-- Audio Controls -->
+          <div class="nav-controls">
+            <button id="audio-mute-btn" class="audio-btn" aria-label="Toggle Audio Mute">
+              <span class="audio-icon"></span>
+              <span id="audio-active-dot" class="audio-dot"></span>
+            </button>
+          </div>
+
+          <!-- Mobile hamburger -->
+          <button
+            class="nav-hamburger"
+            id="nav-hamburger"
+            aria-label="Toggle navigation menu"
+            aria-expanded="false"
+            aria-controls="nav-links-list"
+          >
+            <span class="nav-hamburger__bar"></span>
+            <span class="nav-hamburger__bar"></span>
+            <span class="nav-hamburger__bar"></span>
+          </button>
+
+        </div>
+      </nav>
+
+      <!-- ── HERO SECTION ────────────────────────────────────── -->
+      <section id="hero" aria-label="Hero — Explore the Universe">
+
+        <div class="hero-content">
+
+          <!-- Left: Typography + Briefing Panel + CTA -->
+          <div class="hero-left">
+
+            <!-- Floating particles container (populated by hero.js) -->
+            <div class="hero-particles" id="hero-particles" aria-hidden="true"></div>
+
+            <!-- Main heading -->
+            <h1 class="hero-heading" id="hero-heading">
+              <span class="hero-line">
+                <span class="hero-word">COSMOS</span>
+              </span>
+            </h1>
+
+            <!-- Subtitle -->
+            <p class="hero-subtitle" id="hero-subtitle">
+              A Cinematic Journey Beyond the Known Universe
+            </p>
+
+            <!-- Mission Briefing Panel -->
+            <div id="mission-briefing-panel" class="briefing-panel">
+              <!-- Corner brackets decoration -->
+              <div class="panel-corner corner-tl"></div>
+              <div class="panel-corner corner-tr"></div>
+              <div class="panel-corner corner-bl"></div>
+              <div class="panel-corner corner-br"></div>
+
+              <div class="briefing-header">
+                <span>MISSION INTEL & TELEMETRY Readout</span>
+                <span class="telemetry-id">SYS.LOC // 84-A</span>
+              </div>
+              
+              <div class="briefing-grid">
+                <div class="briefing-section">
+                  <div class="briefing-section-title">COCKPIT STATUS CHECK</div>
+                  <ul class="briefing-list">
+                    <li><span class="status-indicator online">ONLINE</span> Navigation Systems</li>
+                    <li><span class="status-indicator online">READY</span> Long Range Scanners</li>
+                    <li><span class="status-indicator standby">STANDBY</span> Warp Core Core</li>
+                    <li><span class="status-indicator loaded">LOADED</span> Destination Vector</li>
+                  </ul>
+                </div>
+
+                <div class="briefing-section">
+                  <div class="briefing-section-title">MISSION FLIGHT ROUTE</div>
+                  <ul class="briefing-list route-list">
+                    <li><span class="route-badge badge-earth">EARTH</span> Orbiting Station</li>
+                    <li><span class="route-badge badge-warp">WARP</span> Speed Corridor</li>
+                    <li><span class="route-badge badge-nebula">NEBULA</span> Volumetric Cloud</li>
+                    <li><span class="route-badge badge-asteroids">BELT</span> Asteroid Field</li>
+                    <li><span class="route-badge badge-deep">DEEP</span> Isolated Void</li>
+                    <li><span class="route-badge badge-unknown">ANOMALY</span> Unknown Anomaly</li>
+                    <li><span class="route-badge badge-hole">CORE</span> Black Hole Singularity</li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- Interactive System Initialisation Overlay -->
+              <div id="mission-status-overlay" class="status-overlay" style="display: none;">
+                <div class="overlay-scanline"></div>
+                <div class="status-title">MISSION INITIALIZING</div>
+                <div class="status-logs" id="status-logs"></div>
+                <div class="countdown-display" id="countdown-display"></div>
+              </div>
+            </div>
+
+            <!-- CTA Button -->
+            <div class="hero-cta" id="hero-cta">
+              <button
+                class="btn-primary btn-hologram"
+                id="btn-accept-mission"
+                type="button"
+                aria-label="Initialize interstellar mission and launch"
+              >
+                <span class="btn-text">INITIALIZE LAUNCH</span>
+                <span class="btn-glow" aria-hidden="true"></span>
+              </button>
+            </div>
+
+          </div>
+
+          <!-- Right: Three.js Earth is rendered in 3D space behind this -->
+          <div class="hero-right" aria-hidden="true">
+            <!-- Earth rendered in Three.js — visible through the transparent overlay -->
+          </div>
+
+        </div>
+
+        <!-- Vignette overlay for depth framing -->
+        <div class="hero-vignette" aria-hidden="true"></div>
+
+      </section>
+
+      <!-- ── SCROLL INDICATOR ─────────────────────────────────── -->
+      <div
+        class="scroll-indicator"
+        id="scroll-indicator"
+        aria-label="Scroll to explore"
+        role="complementary"
+      >
+        <div class="scroll-mouse" aria-hidden="true">
+          <div class="scroll-wheel"></div>
+        </div>
+        <p class="scroll-text">Scroll to Explore</p>
+      </div>
+
+    </div><!-- /#overlay -->
+
+    <!-- ════════════════════════════════════════════════════════
+         SCROLL JOURNEY — 500vh cinematic scroll space.
+         The canvas is fixed-position so this div creates the
+         scroll height WITHOUT adding visible content.
+         ════════════════════════════════════════════════════════ -->
+    <div id="scroll-journey" aria-hidden="true"></div>
+
+    <!-- ════════════════════════════════════════════════════════
+         WARP OVERLAYS — CSS-level visual effects
+         ════════════════════════════════════════════════════════ -->
+
+    <!-- Radial glow that pulses during warp (opacity driven by scroll.js) -->
+    <div id="warp-overlay"  aria-hidden="true"></div>
+
+    <!-- Hard white flash at the moment warp triggers -->
+    <div id="warp-flash"    aria-hidden="true"></div>
+
+    <!-- ════════════════════════════════════════════════════════
+         CINEMATIC TEXT LAYER — Floating story beats.
+         Each element is pre-positioned via CSS.
+         Opacity driven by cinematic-text.js (purely scroll-based).
+         ════════════════════════════════════════════════════════ -->
+    <!-- ════════════════════════════════════════════════════════
+         SPACECRAFT COCKPIT HUD & MISSION CHECKLIST
+         ════════════════════════════════════════════════════════ -->
+    <div id="spacecraft-hud" aria-label="Spacecraft telemetry display">
+      
+      <!-- NOTIFICATION TOAST (Replaces permanent Mission Log) -->
+      <div id="notification-toast" aria-live="polite" aria-hidden="true">
+        <div class="toast-header" id="toast-title">[ MISSION UPDATE ]</div>
+        <div class="toast-body" id="toast-message">---</div>
+      </div>
+
+      <!-- PRIMARY MISSION FOCUS (Dynamic Moving Container) -->
+      <div id="cinematic-text-layer" role="status" aria-live="polite" aria-atomic="false">
+        
+        <!-- Card 1: Orbit Exit -->
+        <div class="cin-card" id="cin-t1" style="--scan-delay: 0s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR I // ORBIT EXIT</div>
+          <div class="card-title">Leaving Earth</div>
+          <div class="card-status">SYSTEM STABLE</div>
+          <div class="card-body">Cockpit systems stable. Main chemical thrusters engage as we break free of Earth's orbital grip. Behind us, Mars emerges as a small reddish speck in the distance.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>VELOCITY</span><span id="tel-vel1">---</span></div>
+            <div class="tel-row"><span>ALTITUDE</span><span id="tel-alt1">---</span></div>
+            <div class="tel-row"><span>ORBIT STABILITY</span><span class="tel-val-stable">NOMINAL</span></div>
+          </div>
+        </div>
+
+        <!-- Card 2: Orbit Exit part 2 -->
+        <div class="cin-card" id="cin-t2" style="--scan-delay: 2s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR I // DEEP VOID BRIDGE</div>
+          <div class="card-title">Into the Deep Dark</div>
+          <div class="card-status">SYSTEM STABLE</div>
+          <div class="card-body">We cruise past the orbit of Mars. Solar radiation levels are dropping rapidly. Scanner signals are shifting toward the uncharted outer boundary.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>VELOCITY</span><span id="tel-vel2">---</span></div>
+            <div class="tel-row"><span>DISTANCE</span><span id="tel-dist2">---</span></div>
+            <div class="tel-row"><span>RADIATION</span><span id="tel-rad2">---</span></div>
+          </div>
+        </div>
+
+        <!-- Card 3: Engine Charging -->
+        <div class="cin-card" id="cin-t3" style="--scan-delay: 4s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR II // ENGINE OVERLOAD</div>
+          <div class="card-title">Warp Core Charging</div>
+          <div class="card-status">POWER SURGE DETECTED</div>
+          <div class="card-body">Warp bubble generator online. Gravitational field amplification is building up. Visual field of view compresses as space-time folds around our hull.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>CORE TEMP</span><span id="tel-temp3">---</span></div>
+            <div class="tel-row"><span>POWER SURGE</span><span id="tel-surge3" class="tel-val-warn">---</span></div>
+          </div>
+        </div>
+
+        <!-- Card 4: Warp Cruise -->
+        <div class="cin-card" id="cin-t4" style="--scan-delay: 1s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR III // BEYOND SPEED OF LIGHT</div>
+          <div class="card-title">Warp Corridor</div>
+          <div class="card-status">DIMENSIONAL LOCK ACTIVE</div>
+          <div class="card-body">Dimensional warp bubble stabilized. Background stars stretch out into long streaks of light. We are traveling through folded space at cruise speed.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>WARP FACTOR</span><span id="tel-warp4">---</span></div>
+            <div class="tel-row"><span>CONTAINMENT</span><span class="tel-val-stable">STABLE</span></div>
+          </div>
+        </div>
+
+        <!-- Card 5: Warp Exit -->
+        <div class="cin-card" id="cin-t5" style="--scan-delay: 5s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR IV // DECELERATION RATE</div>
+          <div class="card-title">Warp Exit</div>
+          <div class="card-status">DECELERATION IN PROGRESS</div>
+          <div class="card-body">Warp drive deactivated. Spatial speed streaks contract back to static stars as we slide past the giant golden-brown bands of Jupiter.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>DECELERATION</span><span id="tel-decel5">---</span></div>
+            <div class="tel-row"><span>STRUCTURAL LOAD</span><span class="tel-val-stable">NOMINAL</span></div>
+          </div>
+        </div>
+
+        <!-- Card 6: Nebula Arrival -->
+        <div class="cin-card" id="cin-t6" style="--scan-delay: 3s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR V // VOLUMETRIC METRICS</div>
+          <div class="card-title">The Nebula</div>
+          <div class="card-status">SCANNER INTERFERENCE</div>
+          <div class="card-body">We enter a vast cosmic dust cloud. Dense banks of purple, blue, and cyan volumetric gases envelop the ship, reflecting electromagnetic charges.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>ION DENSITY</span><span id="tel-ion6">---</span></div>
+            <div class="tel-row"><span>VISIBILITY</span><span class="tel-val-warn">LOW</span></div>
+          </div>
+        </div>
+
+        <!-- Card 7: Asteroid Belt -->
+        <div class="cin-card" id="cin-t7" style="--scan-delay: 6s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR VI // PROXIMITY ALERT</div>
+          <div class="card-title">Asteroid Belt</div>
+          <div class="card-status">EVASIVE MANEUVERS ACTIVE</div>
+          <div class="card-body">Cockpit alarm active. Navigational AI steers the craft through a dense belt of rock debris, passing close to Saturn and its golden rings.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>COLLISION RISK</span><span id="tel-risk7" class="tel-val-alert">---</span></div>
+            <div class="tel-row"><span>SHIELD INTEGRITY</span><span class="tel-val-stable">100%</span></div>
+          </div>
+        </div>
+
+        <!-- Card 8: Deep Space -->
+        <div class="cin-card" id="cin-t8" style="--scan-delay: 2s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR VII // VACUUM DISCHARGE</div>
+          <div class="card-title">Deep Space Void</div>
+          <div class="card-status">SILENCE PROTOCOL</div>
+          <div class="card-body">Entering the quietest void in the sector. Ambient light fades to absolute zero. A tiny black circular anomaly begins bending background stars.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>SIGNAL STRENGTH</span><span id="tel-sig8">---</span></div>
+            <div class="tel-row"><span>DISTANCE FROM HOME</span><span id="tel-dist8">---</span></div>
+          </div>
+        </div>
+
+        <!-- Card 9: Event Horizon Climax -->
+        <div class="cin-card" id="cin-t9" style="--scan-delay: 4s;">
+          <div class="card-scan-line" aria-hidden="true"></div>
+          <div class="card-header">SECTOR VIII // EVENT HORIZON</div>
+          <div class="card-title">The Singularity</div>
+          <div class="card-status">CRITICAL GRAVITY OVERLOAD</div>
+          <div class="card-body">Time dilates to a crawl. Extreme gravitational forces warp light into a perfect Einstein Ring. The accretion disk spins at near-light speeds as we approach the edge of the event horizon.</div>
+          <div class="card-telemetry">
+            <div class="tel-row"><span>GRAVITY LOAD</span><span id="tel-grav9" class="tel-val-alert">---</span></div>
+            <div class="tel-row"><span>TIME DILATION</span><span id="tel-time9" class="tel-val-alert">---</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ════════════════════════════════════════════════════════
+         JOURNEY END — Atmospheric final climax stages.
+         ════════════════════════════════════════════════════════ -->
+    <div id="journey-end" aria-hidden="true">
+      <div class="journey-end__inner">
+        <!-- Stage 1: Signal Lost Error -->
+        <div id="ending-signal-lost" class="ending-stage">
+          <p class="glitch-text alert-red">// CONNECTION TERMINATED</p>
+          <p class="glitch-text label-red">SIGNAL LOST...</p>
+        </div>
+
+        <!-- Stage 2: End of Transmission -->
+        <div id="ending-restored" class="ending-stage" style="opacity: 0; display: none;">
+          <p class="journey-end__label">END OF TRANSMISSION</p>
+          <span class="journey-end__line" aria-hidden="true"></span>
+          <p class="journey-end__sub">You have reached the edge of the known universe.</p>
+        </div>
+
+        <!-- Stage 3: Restart CTA -->
+        <div id="ending-restart" class="ending-stage" style="opacity: 0; display: none; margin-top: 24px;">
+          <button id="restart-mission-btn" class="hud-btn restart-btn">
+            <span>RELAUNCH MISSION</span>
+            <div class="btn-shine" aria-hidden="true"></div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Blackout overlay for the final climax fade-to-black -->
+    <div id="blackout-overlay" aria-hidden="true"></div>
+
+    <!-- Entry point -->
+    <script type="module" src="/src/js/main.js"></script>
+    <!-- ── Audio Debug Panel (Dev Only) ────────────────────── -->
+    <div id="audio-debug-panel" class="audio-debug-panel" aria-hidden="true" style="display: none;">
+      <div class="audio-debug-header">Audio Engine Debug</div>
+      <div class="audio-debug-row"><span>Current Sector:</span>  <span id="debug-current-sector">--</span></div>
+      <div class="audio-debug-row"><span>Prev Sector:</span>     <span id="debug-prev-sector">--</span></div>
+      <div class="audio-debug-row"><span>Transition:</span>      <span id="debug-transition">---</span></div>
+      <div class="audio-debug-row"><span>Volume:</span>          <span id="debug-volume">0.00</span></div>
+      <div class="audio-debug-row"><span>Muted:</span>           <span id="debug-muted">NO</span></div>
+      <div class="audio-debug-row"><span>Unlocked:</span>        <span id="debug-unlocked">NO</span></div>
+      <hr class="audio-debug-divider">
+      <div class="audio-debug-row"><span>Active One-Shots:</span> <span id="debug-one-shots">0</span></div>
+      <div class="audio-debug-row"><span>Filter Freq:</span>      <span id="debug-filter-freq">---</span></div>
+      <div class="audio-debug-row"><span>Limiter:</span>          <span id="debug-limiter">0.0 dB</span></div>
+      <hr class="audio-debug-divider">
+      <div class="audio-debug-row"><span>Ctx State:</span>        <span id="debug-ctx-state">---</span></div>
+      <div class="audio-debug-row"><span>Instances:</span>        <span id="debug-instances">0</span></div>
+    </div>
+
+  </body>
+</html>

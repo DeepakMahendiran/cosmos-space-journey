@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Vite / editor caches
+.vite/
+.cache/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Debug / local logs
+browser-debug.log
+debug-server.js
+
+# Environment secrets (if any added later)
+.env
+.env.local
+.env.*.local

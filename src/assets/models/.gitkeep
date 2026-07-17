@@ -1,0 +1,8 @@
+# 3D Models Directory
+# Place GLTF/GLB models here.
+# Supported formats: .glb, .gltf
+#
+# Naming convention:
+#   planet_earth.glb
+#   asteroid_01.glb
+#   spaceship.glb

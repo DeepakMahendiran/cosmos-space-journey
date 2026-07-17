@@ -1,0 +1,7 @@
+# Fonts Directory
+# Place custom font files here for Three.js FontLoader (JSON typeface format).
+# Used for 3D text geometry in the scene.
+#
+# Naming convention:
+#   outfit_regular.json
+#   space_grotesk_bold.json

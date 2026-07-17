@@ -1,0 +1,8 @@
+# Textures Directory
+# Place PBR texture maps, HDR environment maps, and sprite sheets here.
+# Supported formats: .jpg, .png, .webp, .hdr, .exr
+#
+# Naming convention:
+#   planet_diffuse.jpg
+#   nebula_normal.png
+#   env_space.hdr
