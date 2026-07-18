@@ -217,6 +217,11 @@ export const leavingEarthDescriptor = {
         try { sectorOut.disconnect(); } catch (_) {}
       },
 
+      reenter(t) {
+        const now = t || ctx.currentTime;
+        fireOneShot(now);
+      },
+
       update(progress, delta, t) {
         if (!_started || _stopped) return;
 

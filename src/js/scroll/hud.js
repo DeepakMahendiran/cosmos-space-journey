@@ -148,6 +148,7 @@ export function updateHUD(p, UNKNOWN) {
 // ── Ending Sequence Orchestrator ────────────────────────────────
 
 let _endingPlayed = false;
+let _endingTimeouts = [];
 
 /**
  * Plays the sequential climax ending once at scroll progress ~= 1.0.
@@ -161,6 +162,8 @@ export function playEndingSequence() {
   _endingPlayed = true;
   triggerAudioEvent(AudioEvents.SIGNAL_LOST);
 
+  window.dispatchEvent(new Event('cosmos:ending-started'));
+
   const journeyEnd = document.getElementById('journey-end');
   const signalLost = document.getElementById('ending-signal-lost');
   const restored   = document.getElementById('ending-restored');
@@ -172,18 +175,18 @@ export function playEndingSequence() {
   journeyEnd.removeAttribute('aria-hidden');
 
   // Stage 1
-  setTimeout(() => {
+  _endingTimeouts.push(setTimeout(() => {
     gsap.to(journeyEnd, { opacity: 1, duration: 1.0 }); // longer fade
     signalLost?.querySelectorAll('.glitch-text').forEach((el, i) => {
-      setTimeout(() => {
+      _endingTimeouts.push(setTimeout(() => {
         el.style.opacity = '1';
         el.classList.add('active');
-      }, i * 520);
+      }, i * 520));
     });
-  }, 3500);
+  }, 3500));
 
   // Stage 2
-  setTimeout(() => {
+  _endingTimeouts.push(setTimeout(() => {
     if (signalLost) gsap.to(signalLost, { opacity: 0, duration: 1.0 });
     if (restored) {
       restored.style.display = 'flex';
@@ -193,10 +196,10 @@ export function playEndingSequence() {
       );
     }
     triggerAudioEvent(AudioEvents.RESTORED);
-  }, 6000);
+  }, 6000));
 
   // Stage 3
-  setTimeout(() => {
+  _endingTimeouts.push(setTimeout(() => {
     if (restartDiv) {
       restartDiv.style.display = 'flex';
       gsap.fromTo(restartDiv,
@@ -204,18 +207,66 @@ export function playEndingSequence() {
         { opacity: 1, y: 0, duration: 1.2, ease: 'power2.out' }
       );
     }
-    restartBtn?.addEventListener('click', () => {
-      // Graceful fade then reload into Earth Orbit
-      const overlay = document.getElementById('blackout-overlay');
-      if (overlay) {
-        gsap.to(overlay, {
-          opacity: 1, duration: 0.8, ease: 'power2.inOut',
-          onComplete: () => { window.scrollTo(0, 0); window.location.reload(); }
-        });
-      } else {
-        window.scrollTo(0, 0);
-        window.location.reload();
-      }
-    }, { once: true });
-  }, 9000);
+    
+    // Soft Reset Relaunch
+    const onRelaunch = () => {
+      restartBtn.removeEventListener('click', onRelaunch);
+      window.dispatchEvent(new Event('cosmos:relaunch'));
+    };
+    restartBtn?.addEventListener('click', onRelaunch);
+  }, 9000));
+}
+
+/**
+ * Cleanly resets the HUD back to pristine Earth Orbit state.
+ */
+export function resetHUD() {
+  _endingPlayed = false;
+  _lastSectorNum = null;
+  
+  _endingTimeouts.forEach(clearTimeout);
+  _endingTimeouts = [];
+  
+  const journeyEnd = document.getElementById('journey-end');
+  const signalLost = document.getElementById('ending-signal-lost');
+  const restored   = document.getElementById('ending-restored');
+  const restartDiv = document.getElementById('ending-restart');
+  
+  if (journeyEnd) {
+    gsap.killTweensOf(journeyEnd);
+    journeyEnd.style.opacity = '0';
+    journeyEnd.setAttribute('aria-hidden', 'true');
+  }
+  
+  if (signalLost) {
+    gsap.killTweensOf(signalLost);
+    signalLost.style.opacity = '1';
+    signalLost.querySelectorAll('.glitch-text').forEach((el) => {
+      el.style.opacity = '0';
+      el.classList.remove('active');
+    });
+  }
+  
+  if (restored) {
+    gsap.killTweensOf(restored);
+    restored.style.opacity = '0';
+    restored.style.display = 'none';
+  }
+  
+  if (restartDiv) {
+    gsap.killTweensOf(restartDiv);
+    restartDiv.style.opacity = '0';
+    restartDiv.style.display = 'none';
+  }
+
+  // Also reset telemetry visually so it doesn't leak
+  const elementsToClear = [
+    'tel-vel1', 'tel-alt1', 'tel-vel2', 'tel-dist2', 'tel-rad2',
+    'tel-temp3', 'tel-surge3', 'tel-warp4', 'tel-decel5', 'tel-ion6',
+    'tel-risk7', 'tel-sig8', 'tel-dist8', 'tel-grav9', 'tel-time9'
+  ];
+  elementsToClear.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '---';
+  });
 }

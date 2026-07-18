@@ -15,7 +15,6 @@ import { initHeroAnimations }                    from './hero.js';
 import { initNavbar }                            from './navbar.js';
 import { initScrollJourney, updateScrollJourney } from './scroll/scroll.js';
 import { initAudio }                               from './audio/index.js';
-import { initAudioDebugPanel }                     from './audio/debug.js';
 
 // ── Scroll Indicator Lifecycle ────────────────────────────────
 function initScrollIndicator() {
@@ -137,10 +136,7 @@ async function init() {
   initScrollIndicator();
 
   // Initialise audio architecture (non-blocking — unlocks on first scroll)
-  initAudio().catch(err => console.warn('[COSMOS] Audio init failed:', err));
-  
-  // Initialise Audio Debug Panel (toggled via Shift+D)
-  initAudioDebugPanel();
+  initAudio().catch(() => {});
 
   // Inactivity Cursor Hiding
   let cursorTimer;
@@ -155,5 +151,5 @@ async function init() {
   resetCursor();
 }
 
-init().catch(err => console.error('[COSMOS] Init failed:', err));
+init().catch(() => {});
 

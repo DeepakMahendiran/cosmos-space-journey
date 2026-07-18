@@ -31,15 +31,96 @@ let _els = [];
 let _container = null;
 let _activeBeatIndex = -1;
 
+function parseViewportUnit(val, isWidth) {
+  if (typeof val === 'number') return val;
+  if (val.includes('vw')) return (parseFloat(val) / 100) * window.innerWidth;
+  if (val.includes('vh')) return (parseFloat(val) / 100) * window.innerHeight;
+  return parseFloat(val);
+}
+
+/**
+ * Calculates a collision-free pixel position for the given card.
+ */
+function resolveSafeArea(targetX, targetY, activeEl) {
+  const ww = window.innerWidth;
+  const wh = window.innerHeight;
+  const SAFE_MARGIN = 24;
+
+  let x = parseViewportUnit(targetX, true);
+  let y = parseViewportUnit(targetY, false);
+
+  // Default width/height if DOM hasn't rendered it yet
+  let cardW = 400;
+  let cardH = 300;
+  if (activeEl) {
+    const rect = activeEl.getBoundingClientRect();
+    if (rect.width > 0) cardW = rect.width;
+    if (rect.height > 0) cardH = rect.height;
+  }
+
+  const navH = document.getElementById('navbar')?.getBoundingClientRect().height || 80;
+  const minSafeY = navH + SAFE_MARGIN;
+
+  // 1. Initial clamp to viewport edges (prevent clipping)
+  if (y + cardH > wh - SAFE_MARGIN) y = wh - cardH - SAFE_MARGIN;
+  if (x + cardW > ww - SAFE_MARGIN) x = ww - cardW - SAFE_MARGIN;
+  if (y < minSafeY) y = minSafeY;
+  if (x < SAFE_MARGIN) x = SAFE_MARGIN;
+
+  return { x, y };
+}
+
+let _lastSafeX = null;
+let _lastSafeY = null;
+let _lastActiveIndex = -1;
+let _resizeObserver = null;
+
+function updateLayout(duration = 1.2) {
+  if (_activeBeatIndex === -1 || !_container) return;
+  const pos = BEATS[_activeBeatIndex].pos;
+  const activeEl = _els[_activeBeatIndex];
+  
+  const safePos = resolveSafeArea(pos.x, pos.y, activeEl);
+  
+  if (_activeBeatIndex !== _lastActiveIndex || Math.abs(safePos.x - (_lastSafeX || 0)) > 1 || Math.abs(safePos.y - (_lastSafeY || 0)) > 1) {
+    _lastActiveIndex = _activeBeatIndex;
+    _lastSafeX = safePos.x;
+    _lastSafeY = safePos.y;
+
+    gsap.to(_container, {
+      x: safePos.x,
+      y: safePos.y,
+      duration,
+      ease: "power3.out",
+      overwrite: "auto"
+    });
+  }
+}
+
 /** Call once after DOM is ready. */
 export function initCinematicText() {
   _els = BEATS.map(b => document.getElementById(b.id));
   _container = document.getElementById('cinematic-text-layer');
   
-  // Set initial position instantly
-  if (_container) {
-    gsap.set(_container, { x: BEATS[0].pos.x, y: BEATS[0].pos.y });
+  // Create an observer to dynamically recalculate layout if the active card's height changes due to text/content updates
+  if (window.ResizeObserver) {
+    _resizeObserver = new ResizeObserver(() => {
+      // Re-trigger layout adjustment with a snappy animation if content reflowed
+      updateLayout(0.5); 
+    });
+    _els.forEach(el => {
+      if (el) _resizeObserver.observe(el);
+    });
   }
+
+  if (_container) {
+    // Set initial position instantly based on safe area
+    _activeBeatIndex = 0;
+    updateLayout(0);
+  }
+
+  // Recalculate layout on resize
+  window.addEventListener('resize', () => updateLayout(0.5));
 }
 
 /**
@@ -80,14 +161,22 @@ export function updateCinematicText(progress) {
   // Handle data-driven position change with subtle fade-and-settle effect
   if (highestIndex !== -1 && highestIndex !== _activeBeatIndex && _container) {
     _activeBeatIndex = highestIndex;
-    const pos = BEATS[highestIndex].pos;
-    
-    gsap.to(_container, {
-      x: pos.x,
-      y: pos.y,
-      duration: 1.2,
-      ease: "power3.out",
-      overwrite: "auto"
-    });
+    updateLayout(1.2);
   }
 }
+
+/**
+ * Instantly reset layout state to Earth Orbit
+ */
+export function resetCinematicText() {
+  if (!_container) return;
+  _activeBeatIndex = 0;
+  
+  _els.forEach(el => {
+    if (el) el.style.opacity = '0';
+  });
+  
+  // Instantly snap back
+  updateLayout(0);
+}
+

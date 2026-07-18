@@ -144,6 +144,14 @@ class AudioManager {
      */
     this._activeInstances = new Map();
 
+    /**
+     * Cached sector instances kept alive to prevent restarting ambient loops.
+     * key: sector name
+     * value: { instance: SectorInstance, lastActive: number }
+     * @type {Map<string, object>}
+     */
+    this._persistentInstances = new Map();
+
     /** @type {string|null} */
     this._currentSector = null;
 
@@ -169,6 +177,7 @@ class AudioManager {
     this._onFirstInteraction  = this._handleFirstInteraction.bind(this);
     this._onVisibilityChange  = this._handleVisibilityChange.bind(this);
     this._onSignalLost        = this._handleSignalLost.bind(this);
+    this._onSignalCancelled   = this._handleSignalCancelled.bind(this);
     this._onRestored          = this._handleRestored.bind(this);
   }
 
@@ -195,7 +204,6 @@ class AudioManager {
       // Standard + Safari prefixed
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) {
-        console.warn('[AudioManager] Web Audio API not supported in this browser.');
         return this;
       }
 
@@ -210,12 +218,9 @@ class AudioManager {
       // If the browser auto-starts the context (some do), mark as unlocked
       if (this._ctx.state === 'running') {
         this._unlocked = true;
-        console.log('[AudioManager] AudioContext running immediately.');
       } else {
-        console.log(`[AudioManager] AudioContext created — state: ${this._ctx.state}. Waiting for user gesture.`);
       }
     } catch (err) {
-      console.error('[AudioManager] Init failed:', err);
     }
 
     return this;
@@ -232,7 +237,6 @@ class AudioManager {
    */
   registerSector(name, descriptor) {
     if (!name || typeof descriptor?.create !== 'function') {
-      console.warn(`[AudioManager] Invalid sector descriptor for "${name}"`);
       return this;
     }
     this._sectors.set(name, descriptor);
@@ -250,7 +254,6 @@ class AudioManager {
   transitionTo(name, duration = DEFAULT_CROSSFADE_S, startVolume = 0) {
     if (name === this._currentSector) return;
     if (!this._sectors.has(name)) {
-      console.warn(`[AudioManager] Sector "${name}" not registered. Skipping transition.`);
       return;
     }
 
@@ -306,7 +309,6 @@ class AudioManager {
         try {
           instance.update(progress, delta, this._ctx.currentTime);
         } catch (err) {
-          console.warn('[AudioManager] Sector update error:', err);
         }
       }
     });
@@ -354,7 +356,6 @@ class AudioManager {
     this._masterGain.gain.linearRampToValueAtTime(0, t + MUTE_RAMP_S);
     document.getElementById('audio-mute-btn')?.classList.add('muted');
     try { localStorage.setItem(LS_MUTED, 'true'); } catch (_) {}
-    console.log('[AudioManager] Muted.');
   }
 
   /** Unmute — ramps master gain back to stored volume over MUTE_RAMP_S. */
@@ -368,7 +369,6 @@ class AudioManager {
     this._masterGain.gain.linearRampToValueAtTime(targetGain, t + MUTE_RAMP_S);
     document.getElementById('audio-mute-btn')?.classList.remove('muted');
     try { localStorage.setItem(LS_MUTED, 'false'); } catch (_) {}
-    console.log('[AudioManager] Unmuted.');
   }
 
   /** Toggle mute state. */
@@ -442,6 +442,41 @@ class AudioManager {
   }
 
   /**
+   * Instantly stops all instances and resets manager state for a soft relaunch.
+   */
+  reset() {
+    if (this._disposed) return;
+    
+    // Stop all active sector instances
+    this._activeInstances.forEach(({ instance, gainNode, fadeOutTimer }) => {
+      clearTimeout(fadeOutTimer);
+      try { instance?.stop?.(); } catch (_) {}
+      try { gainNode?.disconnect(); } catch (_) {}
+    });
+    this._activeInstances.clear();
+
+    // Stop all persistent sector instances
+    this._persistentInstances.forEach(({ instance, gainNode }) => {
+      try { instance?.stop?.(); } catch (_) {}
+      try { gainNode?.disconnect(); } catch (_) {}
+    });
+    this._persistentInstances.clear();
+
+    this._currentSector = null;
+    this._pendingSector = null;
+    this._isTransitioning = false;
+    this._transitionProgress = 0;
+    
+    // Restore master volume just in case it was muted by the ending
+    if (this._masterGain && this._ctx) {
+      const t = this._ctx.currentTime;
+      this._masterGain.gain.cancelScheduledValues(t);
+      this._masterGain.gain.setValueAtTime(this._masterGain.gain.value, t);
+      this._masterGain.gain.linearRampToValueAtTime(1.0, t + 0.1);
+    }
+  }
+
+  /**
    * Stop all audio and release Web Audio resources.
    * Should be called when the page unloads.
    */
@@ -457,6 +492,13 @@ class AudioManager {
     });
     this._activeInstances.clear();
 
+    // Clean up persistent instances as well
+    this._persistentInstances.forEach(({ instance, gainNode }) => {
+      try { instance?.stop?.(); } catch (_) {}
+      try { gainNode?.disconnect(); } catch (_) {}
+    });
+    this._persistentInstances.clear();
+
     // Detach all listeners
     this._detachUnlockListeners();
     this._detachEventListeners();
@@ -464,13 +506,11 @@ class AudioManager {
     // Close the AudioContext
     if (this._ctx && this._ctx.state !== 'closed') {
       this._ctx.close().then(() => {
-        console.log('[AudioManager] AudioContext closed.');
       });
     }
     this._ctx        = null;
     this._masterGain = null;
     this._compressor = null;
-    console.log('[AudioManager] Disposed.');
   }
 
   // ════════════════════════════════════════════════════════════
@@ -516,7 +556,6 @@ class AudioManager {
     this._uiBus.gain.value = 1.0;
     this._uiBus.connect(this._masterGain);
 
-    console.log('[AudioManager] Pipeline: Buses → MasterGain → Compressor → Limiter → Destination');
   }
 
   // ════════════════════════════════════════════════════════════
@@ -541,22 +580,48 @@ class AudioManager {
     // ── Look up mixing normalization for this sector ─────────────
     const norm = SECTOR_NORM[name] ?? 1.0;
 
-    // ── Create the incoming sector's GainNode ────────────────────
-    const incomingFader = ctx.createGain();
-    incomingFader.gain.setValueAtTime(startVolume, now);
-    incomingFader.gain.linearRampToValueAtTime(norm, now + duration);
-    // Sectors connect to ambient bus by default
-    incomingFader.connect(this._ambientBus);
+    // ── Check Persistent Cache ──────────────────────────────────
+    let cached = this._persistentInstances.get(name);
+    if (cached && (now - cached.lastActive > 60)) {
+      // Recreate if inactive for too long
+      try { cached.instance?.stop?.(); } catch(_) {}
+      try { cached.gainNode?.disconnect(); } catch(_) {}
+      this._persistentInstances.delete(name);
+      cached = null;
+    }
 
-    // ── Instantiate the sector ──────────────────────────────────
     let instance;
-    try {
-      instance = descriptor.create(ctx, incomingFader);
-      instance.start?.();
-    } catch (err) {
-      console.error(`[AudioManager] Failed to create sector "${name}":`, err);
-      incomingFader.disconnect();
-      return;
+    let incomingFader;
+
+    if (cached) {
+      instance = cached.instance;
+      incomingFader = cached.gainNode;
+      // Re-use fader and fade in
+      incomingFader.gain.cancelScheduledValues(now);
+      incomingFader.gain.setValueAtTime(incomingFader.gain.value, now);
+      incomingFader.gain.linearRampToValueAtTime(norm, now + duration);
+      // Trigger entry cues
+      instance.reenter?.(now);
+      
+      // Update last active
+      cached.lastActive = now;
+    } else {
+      // ── Create the incoming sector's GainNode ────────────────────
+      incomingFader = ctx.createGain();
+      incomingFader.gain.setValueAtTime(startVolume, now);
+      incomingFader.gain.linearRampToValueAtTime(norm, now + duration);
+      // Sectors connect to ambient bus by default
+      incomingFader.connect(this._ambientBus);
+
+      // ── Instantiate the sector ──────────────────────────────────
+      try {
+        instance = descriptor.create(ctx, incomingFader);
+        instance.start?.();
+        this._persistentInstances.set(name, { instance, gainNode: incomingFader, lastActive: now });
+      } catch (err) {
+        incomingFader.disconnect();
+        return;
+      }
     }
 
     // ── Manage State ────────────────────────────────────────────
@@ -583,9 +648,12 @@ class AudioManager {
       outFader.gain.linearRampToValueAtTime(0, now + duration);
 
       const timer = setTimeout(() => {
-        try { outInstance?.stop?.(); } catch (_) {}
-        try { outFader?.disconnect(); } catch (_) {}
+        // We do NOT stop() the instance or disconnect() the fader here.
+        // We just remove it from _activeInstances so it stops receiving update() calls.
         this._activeInstances.delete(prevSectorName);
+        
+        const cachedOut = this._persistentInstances.get(prevSectorName);
+        if (cachedOut) cachedOut.lastActive = this._ctx.currentTime;
       }, (duration + 0.15) * 1000);
 
       outgoing.fadeOutTimer = timer;
@@ -601,8 +669,6 @@ class AudioManager {
     const prev = this._currentSector;
     this._currentSector = name;
     this._pendingSector = null;
-
-    console.log(`[AudioManager] ✦ ${prev ?? 'none'} → ${name} (fade ${duration.toFixed(1)}s)`);
   }
 
   /**
@@ -657,7 +723,6 @@ class AudioManager {
     if (this._ctx.state === 'suspended') {
       this._ctx.resume().then(() => {
         this._unlocked = true;
-        console.log('[AudioManager] ✔ AudioContext unlocked.');
         this._showAudioIndicator();
 
         // If a sector was queued before unlock, start it now
@@ -665,7 +730,6 @@ class AudioManager {
           this._crossfadeTo(this._pendingSector, DEFAULT_CROSSFADE_S, 0);
         }
       }).catch(err => {
-        console.warn('[AudioManager] Resume failed:', err);
       });
     } else if (this._ctx.state === 'running') {
       this._unlocked = true;
@@ -698,12 +762,14 @@ class AudioManager {
 
     // Journey ending events
     window.addEventListener('cosmos:audio:signal-lost', this._onSignalLost);
+    window.addEventListener('cosmos:audio:signal-cancelled', this._onSignalCancelled);
     window.addEventListener('cosmos:audio:restored',    this._onRestored);
   }
 
   _detachEventListeners() {
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
     window.removeEventListener('cosmos:audio:signal-lost', this._onSignalLost);
+    window.removeEventListener('cosmos:audio:signal-cancelled', this._onSignalCancelled);
     window.removeEventListener('cosmos:audio:restored',    this._onRestored);
   }
 
@@ -723,12 +789,19 @@ class AudioManager {
     this._masterGain.gain.cancelScheduledValues(t);
     this._masterGain.gain.setValueAtTime(this._masterGain.gain.value, t);
     this._masterGain.gain.linearRampToValueAtTime(0, t + 3.5);
-    console.log('[AudioManager] Signal lost — fading to silence.');
+  }
+
+  _handleSignalCancelled() {
+    // Restore master volume if user scrolls back
+    if (!this._masterGain) return;
+    const t = this._ctx.currentTime;
+    this._masterGain.gain.cancelScheduledValues(t);
+    this._masterGain.gain.setValueAtTime(this._masterGain.gain.value, t);
+    this._masterGain.gain.linearRampToValueAtTime(1.0, t + 2.0);
   }
 
   _handleRestored() {
     // Keep silent after ending — silence IS the storytelling here
-    console.log('[AudioManager] End of transmission. Audio remains silent.');
   }
 }
 

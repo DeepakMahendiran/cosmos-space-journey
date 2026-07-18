@@ -118,6 +118,10 @@ export const blackHoleDescriptor = {
         try { pannerR.disconnect(); } catch(e){}
       },
       
+      reenter(t) {
+        const now = t || ctx.currentTime;
+      },
+
       update(progress, delta, t) {
         if (!_started || _stopped) return;
         

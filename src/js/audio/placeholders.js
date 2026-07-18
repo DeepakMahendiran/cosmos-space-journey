@@ -69,17 +69,15 @@ function placeholder(frequency, type = 'sine', gain = 0.04, label = '') {
           if (_started || _stopped) return;
           _started = true;
           osc.start();
-          if (label) console.log(`[Placeholder] ▶ ${label} @ ${frequency}Hz [${type}]`);
         },
 
         stop() {
           if (_stopped) return;
           _stopped = true;
-          try { osc.stop(); }     catch (_) {}
+          try { osc.stop(); }        catch (_) {}
           try { osc.disconnect(); }  catch (_) {}
           try { gainNode.disconnect(); } catch (_) {}
           try { lpf.disconnect(); }  catch (_) {}
-          if (label) console.log(`[Placeholder] ■ ${label} stopped`);
         },
 
         /**

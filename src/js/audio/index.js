@@ -50,6 +50,5 @@ export async function initAudio() {
 
   audioManager.init();
 
-  console.log('[Audio] Phase 3B complete — all 9 sectors active: Earth Orbit → Leaving Earth → Engine Charging → Warp Corridor → Warp Exit → Nebula → Asteroid Belt → Deep Space → Black Hole.');
   return audioManager;
 }

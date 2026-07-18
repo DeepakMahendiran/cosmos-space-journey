@@ -1972,54 +1972,6 @@ body.body-locked {
   #sector-entry-overlay .entry-title { font-size: 2.5rem; }
 }
 
-/* ═══════════════════════════════════════════════════════════
-   AUDIO DEBUG PANEL (DEV ONLY)
-   ═══════════════════════════════════════════════════════════ */
-.audio-debug-panel {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  background: rgba(10, 10, 15, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  padding: 16px;
-  width: 240px;
-  color: var(--color-white);
-  font-family: monospace;
-  font-size: 10px;
-  z-index: 10000;
-  backdrop-filter: blur(4px);
-  pointer-events: none; /* Let clicks pass through */
-  opacity: 0.6;
-  transform: scale(0.85);
-  transform-origin: bottom right;
-  transition: opacity 0.3s ease;
-}
-
-.audio-debug-header {
-  font-weight: bold;
-  color: var(--color-accent);
-  margin-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  padding-bottom: 8px;
-}
-
-.audio-debug-row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.audio-debug-row span:first-child {
-  color: var(--color-muted);
-}
-
-.audio-debug-divider {
-  border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  margin: 8px 0;
-}
-
 /* ════════════════════════════════════════════════════════
    ACCESSIBILITY — REDUCED MOTION
    ════════════════════════════════════════════════════════ */

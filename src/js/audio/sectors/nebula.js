@@ -267,6 +267,11 @@ export const nebulaDescriptor = {
         try { reverb.disconnect(); reverbSend.disconnect(); sectorOut.disconnect(); } catch (_) {}
       },
 
+      reenter(t) {
+        const now = t || ctx.currentTime;
+        fireOneShot(now);
+      },
+
       update(progress, delta, t) {
         if (!_started || _stopped) return;
 

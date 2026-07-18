@@ -31,7 +31,6 @@ const _updaters = [];
 export function registerUpdater(id, fn) {
   // Prevent duplicate registration
   if (_updaters.find(u => u.id === id)) {
-    console.warn(`[animation] Updater "${id}" is already registered.`);
     return;
   }
   _updaters.push({ id, fn });

@@ -16,6 +16,7 @@ export const AudioEvents = {
   CLICK:         'cosmos:audio:click',
   HOVER:         'cosmos:audio:hover',
   SIGNAL_LOST:   'cosmos:audio:signal-lost',
+  SIGNAL_CANCELLED: 'cosmos:audio:signal-cancelled',
   RESTORED:      'cosmos:audio:restored'
 };
 
@@ -27,7 +28,6 @@ export const AudioEvents = {
  * @param {Object} [detail] - Optional metadata payload
  */
 export function triggerAudioEvent(eventType, detail = {}) {
-  console.log(`[AUDIO HOOK] Event Triggered: ${eventType}`, detail);
   const event = new CustomEvent(eventType, {
     detail: {
       timestamp: Date.now(),

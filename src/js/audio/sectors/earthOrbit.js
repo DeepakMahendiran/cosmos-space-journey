@@ -119,6 +119,15 @@ export const earthOrbitDescriptor = {
         try { beepGain.disconnect(); } catch(e){}
       },
       
+      reenter(t) {
+        const now = t || ctx.currentTime;
+        _lastBeep = now;
+        beepGain.gain.cancelScheduledValues(now);
+        beepGain.gain.setValueAtTime(0, now);
+        beepGain.gain.linearRampToValueAtTime(0.05, now + 0.05); // Attack
+        beepGain.gain.linearRampToValueAtTime(0, now + 0.3); // Release
+      },
+
       update(progress, delta, t) {
         if (!_started || _stopped) return;
         

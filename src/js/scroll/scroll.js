@@ -33,7 +33,7 @@ import { createWarpStreaks } from '../scenes/warpStreaks.js';
 import { createNebula }      from '../scenes/nebula.js';
 import { createAsteroids }   from '../scenes/asteroids.js';
 import { createGalaxy }      from '../scenes/galaxy.js';
-import { initCinematicText, updateCinematicText } from './cinematic-text.js';
+import { initCinematicText, updateCinematicText, resetCinematicText } from './cinematic-text.js';
 import { setParallaxScale, setScrollJourneyActive }  from '../camera.js';
 import { setGravityStrength, setDriftSpeedMultiplier } from '../stars.js';
 import { createBlackHoleParticles } from '../scenes/bhParticles.js';
@@ -41,6 +41,7 @@ import { triggerAudioEvent, AudioEvents } from '../audio-hooks.js';
 import {
   updateHUD,
   playEndingSequence,
+  resetHUD
 } from './hud.js';
 import { audioManager } from '../audio/index.js';
 
@@ -325,52 +326,107 @@ export function initScrollJourney({ camera, scene, fog, earth }) {
   });
 
   ScrollTrigger.refresh();
+
+  // ── Scroll Lock & Relaunch Event Listeners ────────────────────
+  window.addEventListener('cosmos:ending-started', lockScroll);
+  window.addEventListener('cosmos:relaunch', handleRelaunch);
 }
 
-
-function updateDebugOverlay() {
-  // Update document title
-  document.title = `COSMOS | Scroll: ${_progress.toFixed(3)} | Z: ${CAM.z.toFixed(1)}`;
-
-  let el = document.getElementById('cosmos-debug-panel');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'cosmos-debug-panel';
-    el.style.cssText = `
-      position: fixed;
-      bottom: 12px;
-      left: 12px;
-      background: rgba(5, 8, 22, 0.9);
-      color: #a78bfa;
-      font-family: monospace;
-      font-size: 12px;
-      padding: 12px;
-      border-radius: 6px;
-      border: 1px solid rgba(167, 139, 250, 0.3);
-      z-index: 999999;
-      pointer-events: none;
-      line-height: 1.5;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-    `;
-    document.body.appendChild(el);
+// ── Scroll Lock System ──────────────────────────────────────────
+let _isScrollLocked = false;
+function preventScroll(e) {
+  if (_isScrollLocked) {
+    e.preventDefault();
+    e.stopPropagation();
   }
-  el.innerHTML = `
-    <span style="color:#fff;font-weight:bold;">COSMOS SYSTEM DEBUG</span><br/>
-    Progress: ${_progress.toFixed(4)}<br/>
-    ScrollY:  ${window.scrollY}px<br/>
-    ScrollH:  ${document.body.scrollHeight}px<br/>
-    Cam Pos:  (${CAM.x.toFixed(2)}, ${CAM.y.toFixed(2)}, ${CAM.z.toFixed(2)})<br/>
-    Cam FOV:  ${CAM.fov.toFixed(1)}°<br/>
-    Warp:     ${WARP.v.toFixed(3)}<br/>
-    Nebula:   ${NEB.v.toFixed(3)}<br/>
-    Asteroid: ${AST.v.toFixed(3)}<br/>
-    Galaxy:   ${GAL.v.toFixed(3)}
-  `;
+}
+function preventScrollKeys(e) {
+  if (_isScrollLocked) {
+    const keys = ['Space', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+    if (keys.includes(e.code)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+}
+
+export function lockScroll() {
+  _isScrollLocked = true;
+  document.body.classList.add('body-locked');
+  window.addEventListener('wheel', preventScroll, { passive: false });
+  window.addEventListener('touchmove', preventScroll, { passive: false });
+  window.addEventListener('keydown', preventScrollKeys, { passive: false });
+}
+
+export function unlockScroll() {
+  _isScrollLocked = false;
+  document.body.classList.remove('body-locked');
+  window.removeEventListener('wheel', preventScroll);
+  window.removeEventListener('touchmove', preventScroll);
+  window.removeEventListener('keydown', preventScrollKeys);
+}
+
+let _isResetting = false;
+
+// ── Soft Reset Relaunch ─────────────────────────────────────────
+function handleRelaunch() {
+  const overlay = document.getElementById('blackout-overlay');
+  if (!overlay) return;
+
+  _isResetting = true;
+
+  // Fade to black
+  gsap.to(overlay, {
+    opacity: 1, 
+    duration: 0.8, 
+    ease: 'power2.inOut',
+    onComplete: () => {
+      // 1. Disable all ScrollTriggers to instantly kill any running scrub tweens
+      ScrollTrigger.getAll().forEach(st => st.disable());
+      
+      // 2. Hard reset window scroll position
+      window.scrollTo(0, 0);
+      _progress = 0;
+
+      // 3. Re-enable ScrollTriggers (they instantly snap to the new 0 position without easing)
+      ScrollTrigger.getAll().forEach(st => st.enable());
+
+      // 4. Unlock scrolling for the new journey
+      unlockScroll();
+      
+      // 5. Reset HUD & text elements
+      resetHUD();
+      resetCinematicText();
+      
+      // 6. Reset Audio Manager
+      if (audioManager && audioManager.reset) {
+         audioManager.reset();
+      }
+
+      // 7. Restore scroll indicator visually
+      const indicator = document.getElementById('scroll-indicator');
+      if (indicator) gsap.set(indicator, { opacity: 1 });
+
+      // Wait 400ms while black to "prepare", then gracefully fade in
+      setTimeout(() => {
+        gsap.to(overlay, { 
+          opacity: 0, 
+          duration: 1.2, 
+          ease: 'power2.inOut',
+          onComplete: () => {
+            _isResetting = false;
+          }
+        });
+      }, 400);
+    }
+  });
 }
 
 // ── Per-frame update (called by animation.js) ──────────────────
 
 export function updateScrollJourney(elapsedTime) {
+  if (_isResetting) return;
+
   // Calculate frame delta internally
   const delta = Math.min(0.1, elapsedTime - _lastTime);
   _lastTime = elapsedTime;
@@ -387,10 +443,6 @@ export function updateScrollJourney(elapsedTime) {
 
   // ── HUD Telemetry update every frame ─────────────────────────
   updateHUD(_progress, UNKNOWN);
-
-
-  // Always update debug overlay
-  updateDebugOverlay();
 
   if (!_camera) return;
 
