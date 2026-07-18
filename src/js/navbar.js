@@ -98,6 +98,38 @@ export function initNavbar() {
       muteBtn.classList.toggle('muted', audioManager.isMuted);
     });
   }
+
+  // ── Section Navigation ──────────────────────────────────────
+  const navTargets = {
+    'earth-orbit':   0.0,
+    'warp-corridor': 0.485,
+    'nebula':        0.76,
+    'asteroid-belt': 0.865,
+    'deep-space':    0.954,
+    'black-hole':    0.987
+  };
+
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', (e) => {
+      const section = e.currentTarget.dataset.nav;
+      if (navTargets[section] !== undefined) {
+        // Calculate the target scroll position based on the progress fraction
+        const totalScroll = document.body.scrollHeight - window.innerHeight;
+        const targetY = navTargets[section] * totalScroll;
+        
+        // Scroll smoothly to the target position
+        window.scrollTo({
+          top: targetY,
+          behavior: 'smooth'
+        });
+
+        // Close mobile menu if it's open
+        if (hamburger && hamburger.getAttribute('aria-expanded') === 'true') {
+          closeMobileMenu();
+        }
+      }
+    });
+  });
 }
 
 /**

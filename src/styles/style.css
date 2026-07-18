@@ -514,8 +514,7 @@ body {
 
 .nav-link--disabled {
   color:         rgba(255, 255, 255, 0.22);
-  cursor:        default;
-  pointer-events: none;
+  cursor:        pointer;
   user-select:   none;
 }
 
